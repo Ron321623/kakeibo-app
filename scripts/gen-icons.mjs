@@ -1,4 +1,4 @@
-// 依存なしでPWA用アイコン(PNG)を生成する: 緑の背景に白い「¥」
+// 依存なしでPWA用アイコン(PNG)を生成する: 黒の背景にピンク→イエローのグラデーションの「¥」
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 
@@ -27,7 +27,8 @@ function segDist(px, py, ax, ay, bx, by) {
 
 // 座標は 0..1 の正規化。scale で記号の大きさを調整（maskable は小さめ）
 function render(size, scale) {
-  const bg = [0x1f, 0x6f, 0x5c], fg = [0xff, 0xff, 0xff];
+  const bg = [0x09, 0x09, 0x0d];
+  const top = [0xff, 0x3d, 0x8b], bottom = [0xff, 0xd2, 0x3f];
   const c = (v) => 0.5 + (v - 0.5) * scale;
   const segs = [
     [0.30, 0.22, 0.50, 0.50], [0.70, 0.22, 0.50, 0.50], // 上のV字
@@ -46,6 +47,8 @@ function render(size, scale) {
         if (segs.some((s) => segDist(px, py, ...s) <= w)) hit++;
       }
       const a = hit / (SS * SS);
+      const g = Math.min(1, Math.max(0, (y / size - 0.2) / 0.6));
+      const fg = top.map((v, i) => v + (bottom[i] - v) * g);
       const o = y * (size * 3 + 1) + 1 + x * 3;
       for (let i = 0; i < 3; i++) raw[o + i] = Math.round(bg[i] * (1 - a) + fg[i] * a);
     }
