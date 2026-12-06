@@ -1,7 +1,10 @@
 import { useRef, useState } from 'react';
-import { backupCurrent, downloadJson, hasBackup, readJsonFile, restoreBackup } from '../lib/storage.js';
+import { backupCurrent, downloadJson, readJsonFile } from '../lib/storage.js';
+import { PageHead } from './ui.jsx';
 
-/** 設定: インポート / エクスポートのみ */
+const APP_VERSION = '1.0';
+
+/** 設定: データの管理（インポート / エクスポート） */
 export default function Settings({ data, replaceData }) {
   const fileRef = useRef(null);
   const [result, setResult] = useState(null);
@@ -21,28 +24,35 @@ export default function Settings({ data, replaceData }) {
 
   return (
     <div className="settings">
-      <section className="card block">
-        <h2>データ</h2>
-        <div className="btn-row">
-          <button type="button" className="btn primary" onClick={() => fileRef.current?.click()}>インポート</button>
-          <button type="button" className="btn" onClick={() => downloadJson(data)}>エクスポート</button>
-          <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={onFile} />
+      <PageHead title="設定" sub="データの管理" />
+
+      <button type="button" className="panel action" onClick={() => fileRef.current?.click()}>
+        <span className="dot" style={{ background: 'var(--pink)' }} />
+        <span className="action-text"><strong>データをインポート</strong><small>JSONファイルからデータを読み込む</small></span>
+      </button>
+      <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={onFile} />
+
+      {result && (result.ok ? <p className="ok-msg">{result.msg}</p> : (
+        <div className="alert">
+          読み込めませんでした（データは変更していません）
+          <ul>{result.errors.slice(0, 30).map((er, i) => <li key={i}>{er}</li>)}</ul>
+          {result.errors.length > 30 && <p>ほか {result.errors.length - 30} 件</p>}
         </div>
-        {hasBackup() && (
-          <div className="btn-row">
-            <button type="button" className="btn small" onClick={() => {
-              const r = restoreBackup();
-              if (r?.ok && confirm('インポート前の状態に戻しますか？')) { replaceData(r.data); setResult({ ok: true, msg: 'インポート前の状態に戻しました' }); }
-            }}>インポート前に戻す</button>
-          </div>
-        )}
-        {result && (result.ok ? <p className="ok-msg">{result.msg}</p> : (
-          <div className="alert danger">
-            読み込めませんでした（データは変更していません）
-            <ul>{result.errors.slice(0, 30).map((e, i) => <li key={i}>{e}</li>)}</ul>
-            {result.errors.length > 30 && <p>ほか {result.errors.length - 30} 件</p>}
-          </div>
-        ))}
+      ))}
+
+      <button type="button" className="panel action" onClick={() => downloadJson(data)}>
+        <span className="dot" style={{ background: 'var(--yellow)' }} />
+        <span className="action-text"><strong>データをエクスポート</strong><small>バックアップ用にJSONで書き出す</small></span>
+      </button>
+
+      <section className="panel info">
+        <strong>データについて</strong>
+        <p>データはこの端末の中だけに保存されます。<br />金額がネットに出ることはありません。<br />定期的にエクスポートして<br />バックアップを取ってください。</p>
+      </section>
+
+      <section className="panel info">
+        <span className="panel-label">アプリ情報</span>
+        <p className="info-line">バージョン {APP_VERSION} ／ 保存先：この端末（localStorage）</p>
       </section>
     </div>
   );

@@ -2,7 +2,7 @@ import { isDate, isYm, ymOf } from './date.js';
 
 export const SCHEMA_VERSION = 1;
 
-export const CATEGORIES = ['食費', '外食', '交通', '日用品', '趣味・デスク機材', '衣服', '交際', '学習', '医療', 'サークル費', 'その他'];
+export const CATEGORIES = ['食費', '外食', '交通', '日用品', '趣味・デスク機材', '衣服', '交際', '学習', '医療', 'サークル費', '特別費', 'その他'];
 export const TYPE_LABELS = {
   expense: '支出', income: '入金', transfer: '振替', advance: '立替',
   pending: '保留', receivable: '未収', adjust: '調整',

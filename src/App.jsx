@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { loadData, saveData } from './lib/storage.js';
-import { todayStr, ymOf } from './lib/date.js';
+import { todayStr } from './lib/date.js';
 import Dashboard from './components/Dashboard.jsx';
-import TxList from './components/TxList.jsx';
+import Analysis from './components/Analysis.jsx';
 import Settings from './components/Settings.jsx';
 
 const TABS = [
-  { key: 'home', label: 'ホーム', icon: '⌂' },
-  { key: 'list', label: '履歴', icon: '≡' },
-  { key: 'settings', label: '設定', icon: '⚙' },
+  { key: 'home', label: 'ホーム' },
+  { key: 'analysis', label: '分析' },
+  { key: 'settings', label: '設定' },
 ];
 
 /** 日付が変わったら再描画（開きっぱなしでも「今日」がずれない） */
@@ -30,7 +30,6 @@ export default function App() {
   const [saveFailed, setSaveFailed] = useState(false);
   const [tab, setTab] = useState('home');
   const today = useToday();
-  const [ym, setYm] = useState(ymOf(todayStr()));
 
   const replaceData = useCallback((next) => {
     setData(next);
@@ -39,24 +38,20 @@ export default function App() {
 
   return (
     <div className="app">
-      <header className="top">
-        <h1>家計簿</h1>
-        <span className="muted">{today}</span>
-      </header>
+      {initial.errors.length > 0 && <div className="alert">保存データに問題があります: {initial.errors.slice(0, 5).join(' / ')}</div>}
+      {saveFailed && <div className="alert">保存に失敗しました</div>}
 
-      {initial.errors.length > 0 && <div className="alert danger">保存データに問題があります: {initial.errors.slice(0, 5).join(' / ')}</div>}
-      {saveFailed && <div className="alert danger">保存に失敗しました</div>}
-
-      <main>
+      <main className="content">
         {tab === 'home' && <Dashboard data={data} today={today} />}
-        {tab === 'list' && <TxList data={data} ym={ym} setYm={setYm} />}
+        {tab === 'analysis' && <Analysis data={data} today={today} />}
         {tab === 'settings' && <Settings data={data} replaceData={replaceData} />}
       </main>
 
-      <nav className="tabbar">
+      <nav className="tabbar" aria-label="メニュー">
         {TABS.map((t) => (
-          <button key={t.key} type="button" className={tab === t.key ? 'on' : ''} onClick={() => { setTab(t.key); window.scrollTo(0, 0); }}>
-            <span className="ti">{t.icon}</span><span>{t.label}</span>
+          <button key={t.key} type="button" className={tab === t.key ? 'on' : ''} aria-current={tab === t.key ? 'page' : undefined}
+            onClick={() => { setTab(t.key); window.scrollTo(0, 0); }}>
+            {t.label}
           </button>
         ))}
       </nav>
