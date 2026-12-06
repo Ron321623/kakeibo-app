@@ -1,0 +1,249 @@
+// 集計ロジック。合計・残高は保存せず、毎回ここで明細から再計算する。
+import { sumInts } from './money.js';
+import { addMonths, clampDay, daysInMonth, ymOf } from './date.js';
+import { CATEGORIES, CHARGE_TYPES, JUDGMENTS, TYPE_LABELS } from './schema.js';
+
+/** 本人負担額（他の人の負担分を除く） */
+export const ownShare = (tx) => tx.amount - (tx.coveredAmount || 0);
+
+/**
+ * 「使った分」に数える取引: expense のみ。
+ * 予定（決まってる収支）から記録した支出は予定側の小計に入っているので除外（二重計上防止）。
+ * advance / pending / transfer / receivable / adjust は数えない。
+ */
+export const isSpending = (tx) => tx.type === 'expense' && !tx.planId;
+
+export function spendingIn(data, pred) {
+  const items = data.transactions.filter((t) => isSpending(t) && pred(t));
+  return { total: sumInts(items, ownShare), items };
+}
+export const monthSpending = (data, ym) => spendingIn(data, (t) => ymOf(t.date) === ym);
+export const daySpending = (data, date) => spendingIn(data, (t) => t.date === date);
+
+// ---------- カード ----------
+
+/** 利用日から引き落とし日を求める。closingDay=0 は月末締め */
+export function cardPayDate(card, usageDate) {
+  const day = Number(usageDate.slice(8, 10));
+  let cycle = ymOf(usageDate);
+  if (card.closingDay > 0 && day > card.closingDay) cycle = addMonths(cycle, 1);
+  return clampDay(addMonths(cycle, card.payMonthOffset ?? 1), card.payDay || 28);
+}
+
+/** カードで払った取引（支出・立替・保留）。利用時点では口座残高を減らさない */
+export function cardCharges(data) {
+  const cards = new Map(data.cards.map((c) => [c.id, c]));
+  return data.transactions
+    .filter((t) => CHARGE_TYPES.includes(t.type) && t.cardId && cards.has(t.cardId))
+    .map((t) => ({ tx: t, card: cards.get(t.cardId), payDate: cardPayDate(cards.get(t.cardId), t.date) }));
+}
+
+/** カードの請求（カード×引き落とし日）ごとにまとめる。金額は明細の総額から再計算 */
+export function cardBills(data) {
+  const map = new Map();
+  const cardById = new Map(data.cards.map((c) => [c.id, c]));
+  const get = (card, payDate) => {
+    const key = `${card.id}|${payDate}`;
+    if (!map.has(key)) map.set(key, { key, card, payDate, items: [], payment: null });
+    return map.get(key);
+  };
+  for (const ch of cardCharges(data)) get(ch.card, ch.payDate).items.push(ch.tx);
+  for (const p of data.cardPayments) {
+    const card = cardById.get(p.cardId);
+    if (card) get(card, p.payDate).payment = p;
+  }
+  return [...map.values()]
+    .map((b) => {
+      const amount = sumInts(b.items, (t) => t.amount);
+      return { ...b, amount, paid: !!b.payment, mismatch: b.payment ? b.payment.amount - amount : 0 };
+    })
+    .sort((a, b) => (a.payDate < b.payDate ? -1 : a.payDate > b.payDate ? 1 : a.card.name.localeCompare(b.card.name)));
+}
+
+// ---------- 残高 ----------
+
+/**
+ * 口座の計算残高 = 期首残高 + 入金 − 支出・保留・立替（口座払いのみ。カード払い除く）
+ *                ± 振替 − カード引き落とし(確認済) − 貸付 + 返済 ± 調整
+ * 期首日（その日の取引前の残高）〜asOf の取引だけを数える。
+ */
+export function accountLedger(data, accountId, asOf) {
+  const acc = data.accounts.find((a) => a.id === accountId);
+  if (!acc) return { balance: 0, lines: [] };
+  const from = acc.openingDate || '0000-00-00';
+  const inRange = (d) => d >= from && d <= asOf;
+  const lines = [];
+  const add = (date, label, delta, ref) => lines.push({ date, label, delta, ref });
+
+  for (const t of data.transactions) {
+    if (!inRange(t.date)) continue;
+    const L = `${TYPE_LABELS[t.type]}: ${t.desc || ''}`;
+    if (t.type === 'income' && t.accountId === accountId) add(t.date, L, t.amount, t);
+    else if (CHARGE_TYPES.includes(t.type) && !t.cardId && t.accountId === accountId) add(t.date, L, -t.amount, t);
+    else if (t.type === 'transfer') {
+      if (t.fromAccountId === accountId) add(t.date, L, -t.amount, t);
+      if (t.toAccountId === accountId) add(t.date, L, t.amount, t);
+    } else if (t.type === 'adjust' && t.accountId === accountId) add(t.date, L, t.direction === 'in' ? t.amount : -t.amount, t);
+  }
+  const cardName = new Map(data.cards.map((c) => [c.id, c.name]));
+  for (const p of data.cardPayments) {
+    if (p.accountId === accountId && inRange(p.date)) add(p.date, `カード引き落とし: ${cardName.get(p.cardId) || ''}`, -p.amount, p);
+  }
+  for (const l of data.loans) {
+    if (l.accountId === accountId && inRange(l.date)) add(l.date, `貸付: ${l.person}`, -l.amount, l);
+    for (const r of l.repayments || []) {
+      if (r.accountId === accountId && inRange(r.date)) add(r.date, `返済: ${l.person}`, r.amount, r);
+    }
+  }
+  lines.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const balance = (acc.openingBalance || 0) + sumInts(lines, (x) => x.delta);
+  return { balance, opening: acc.openingBalance || 0, lines };
+}
+
+// ---------- メイン画面 ----------
+
+/** 「決まってる収支」ブロックの明細行 */
+function bucketRows(data, ym, bucket, bills) {
+  const rows = [];
+  const doneTx = new Map(data.transactions.filter((t) => t.planId).map((t) => [t.planId, t]));
+  for (const p of data.plans) {
+    if (p.month !== ym || p.bucket !== bucket) continue;
+    rows.push({
+      kind: 'plan', id: p.id, date: p.date, desc: p.desc,
+      signed: p.direction === 'in' ? p.amount : -p.amount, done: doneTx.has(p.id), ref: p,
+    });
+  }
+  for (const t of data.transactions) {
+    if (t.type !== 'receivable' || t.showIn !== bucket || ymOf(t.expectedDate || t.date) !== ym) continue;
+    rows.push({ kind: 'receivable', id: t.id, date: t.expectedDate || t.date, desc: `未収: ${t.desc}`, signed: t.amount, done: t.status === 'received', ref: t });
+  }
+  if (bucket === 'previous') {
+    for (const b of bills) {
+      if (ymOf(b.payDate) !== ym) continue;
+      rows.push({ kind: 'bill', id: b.key, date: b.payDate, desc: `${b.card.name} 引き落とし`, signed: -b.amount, done: b.paid, ref: b });
+    }
+  }
+  rows.sort((a, b) => ((a.date || '') < (b.date || '') ? -1 : 1));
+  return { rows, subtotal: sumInts(rows, (r) => r.signed) };
+}
+
+export function limitStatus(data, spent) {
+  const limit = data.settings.monthlyLimit || 0;
+  if (!limit) return { limit: 0, level: 'none', percent: 0 };
+  const percent = Math.floor((spent * 100) / limit);
+  const level = spent >= limit ? 'over' : spent * 100 >= limit * Math.round(data.settings.warnRatio * 100) ? 'warn' : 'ok';
+  return { limit, level, percent };
+}
+
+export function dashboard(data, today) {
+  const ym = ymOf(today);
+  const balances = data.accounts.filter((a) => a.active).map((a) => ({ account: a, ...accountLedger(data, a.id, today) }));
+  const spent = monthSpending(data, ym);
+  const todaySpent = daySpending(data, today);
+  const bills = cardBills(data);
+  const paidKeys = new Set(bills.filter((b) => b.paid).map((b) => b.key));
+
+  // カード未払い（今月利用分）: 今月の利用で、まだ引き落とし確認していないもの（総額）
+  const unpaidCharges = cardCharges(data).filter((c) => ymOf(c.tx.date) === ym && !paidKeys.has(`${c.card.id}|${c.payDate}`));
+  const byPay = new Map();
+  for (const c of unpaidCharges) {
+    const k = `${c.card.name} ${Number(c.payDate.slice(5, 7))}/${Number(c.payDate.slice(8, 10))}`;
+    byPay.set(k, (byPay.get(k) || 0) + c.tx.amount);
+  }
+  const cardUnpaid = {
+    total: sumInts(unpaidCharges, (c) => c.tx.amount),
+    expenseOwn: sumInts(unpaidCharges.filter((c) => c.tx.type === 'expense'), (c) => ownShare(c.tx)),
+    byPay: [...byPay.entries()].map(([k, v]) => ({ label: k, amount: v })),
+  };
+
+  const current = bucketRows(data, ym, 'current', bills);
+  const previous = bucketRows(data, ym, 'previous', bills);
+  const grandTotal = -spent.total + current.subtotal + previous.subtotal;
+
+  return {
+    ym, today, balances, spent, todaySpent, cardUnpaid, current, previous, grandTotal,
+    limit: limitStatus(data, spent.total),
+    overdueBills: bills.filter((b) => !b.paid && b.payDate < today),
+    pendingCount: data.transactions.filter((t) => t.type === 'pending').length,
+    openReceivables: data.transactions.filter((t) => t.type === 'receivable' && t.status !== 'received'),
+  };
+}
+
+// ---------- 集計 ----------
+
+export function categoryTotals(data, ym) {
+  const { items, total } = monthSpending(data, ym);
+  const rows = CATEGORIES.map((c) => {
+    const its = items.filter((t) => t.category === c);
+    return { category: c, total: sumInts(its, ownShare), count: its.length };
+  });
+  return { rows, total };
+}
+export function judgmentTotals(data, ym) {
+  const { items } = monthSpending(data, ym);
+  return Object.entries(JUDGMENTS).map(([k, label]) => {
+    const its = items.filter((t) => t.judgment === k);
+    return { key: k, label, total: sumInts(its, ownShare), count: its.length };
+  });
+}
+export function dailyTotals(data, ym) {
+  const { items } = monthSpending(data, ym);
+  const n = daysInMonth(ym);
+  return Array.from({ length: n }, (_, i) => {
+    const date = `${ym}-${String(i + 1).padStart(2, '0')}`;
+    return { date, total: sumInts(items.filter((t) => t.date === date), ownShare) };
+  });
+}
+/** 月の他の数字（参考）。収入には相殺分・精算入金を含めない */
+export function monthOverview(data, ym) {
+  const inMonth = data.transactions.filter((t) => ymOf(t.date) === ym);
+  const sumOf = (pred, f = (t) => t.amount) => sumInts(inMonth.filter(pred), f);
+  return {
+    spending: monthSpending(data, ym).total,
+    plannedExpense: sumOf((t) => t.type === 'expense' && t.planId, ownShare),
+    coveredByOthers: sumOf((t) => t.type === 'expense', (t) => t.coveredAmount || 0),
+    income: sumOf((t) => t.type === 'income' && !t.offsetForId && !t.settlementId),
+    offsetIncome: sumOf((t) => t.type === 'income' && !!t.offsetForId),
+    reimburseIncome: sumOf((t) => t.type === 'income' && !!t.settlementId),
+    advance: sumOf((t) => t.type === 'advance'),
+    pending: sumOf((t) => t.type === 'pending'),
+    transfer: sumOf((t) => t.type === 'transfer'),
+  };
+}
+
+export function settlementSummary(data, s) {
+  const advances = data.transactions.filter((t) => t.type === 'advance' && t.settlementId === s.id);
+  const reimbursed = data.transactions.filter((t) => t.type === 'income' && t.settlementId === s.id);
+  const a = sumInts(advances, (t) => t.amount);
+  const r = sumInts(reimbursed, (t) => t.amount);
+  return { advances, reimbursed, advanceTotal: a, reimbursedTotal: r, outstanding: a - r };
+}
+export function loanRemaining(l) {
+  return l.amount - sumInts(l.repayments || [], (r) => r.amount);
+}
+
+// ---------- 検証 ----------
+
+/** データの整合性チェック。問題を日本語で列挙する */
+export function verify(data, today) {
+  const issues = [];
+  for (const t of data.transactions) {
+    if (!Number.isSafeInteger(t.amount) || t.amount <= 0) issues.push(`金額が不正: ${t.date} ${t.desc}`);
+    if (t.type === 'expense' && (t.coveredAmount || 0) > t.amount) issues.push(`負担額が支払額を超えています: ${t.date} ${t.desc}`);
+  }
+  for (const b of cardBills(data)) {
+    if (b.paid && b.mismatch !== 0) issues.push(`${b.card.name} ${b.payDate} 引き落とし額(${b.payment.amount})と明細合計(${b.amount})が ${b.mismatch} 円ずれています`);
+    if (!b.paid && b.payDate < today) issues.push(`${b.card.name} ${b.payDate} の引き落としが未確認です`);
+  }
+  for (const l of data.loans) if (loanRemaining(l) < 0) issues.push(`貸付金 ${l.person}: 返済額が貸付額を超えています`);
+  // 再計算の自己検証: カテゴリ合計 = 月合計
+  const months = new Set(data.transactions.map((t) => ymOf(t.date)));
+  for (const ym of months) {
+    const c = categoryTotals(data, ym);
+    const s = sumInts(c.rows, (r) => r.total);
+    if (s !== c.total) issues.push(`${ym}: カテゴリ合計(${s})と月合計(${c.total})が一致しません（カテゴリ不明の支出あり）`);
+    const d = sumInts(dailyTotals(data, ym), (r) => r.total);
+    if (d !== c.total) issues.push(`${ym}: 日別合計と月合計が一致しません`);
+  }
+  return issues;
+}
