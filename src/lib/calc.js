@@ -1,7 +1,7 @@
 // 集計ロジック。合計・残高は保存せず、毎回ここで明細から再計算する。
 import { sumInts } from './money.js';
 import { addMonths, clampDay, daysInMonth, ymOf } from './date.js';
-import { CATEGORIES, CHARGE_TYPES, JUDGMENTS, TYPE_LABELS } from './schema.js';
+import { CATEGORIES, CHARGE_TYPES, TYPE_LABELS } from './schema.js';
 
 /** 本人負担額（他の人の負担分を除く） */
 export const ownShare = (tx) => tx.amount - (tx.coveredAmount || 0);
@@ -28,6 +28,12 @@ export function cardPayDate(card, usageDate) {
   let cycle = ymOf(usageDate);
   if (card.closingDay > 0 && day > card.closingDay) cycle = addMonths(cycle, 1);
   return clampDay(addMonths(cycle, card.payMonthOffset ?? 1), card.payDay || 28);
+}
+
+/** 引き落とし日から、その請求の締め日を求める（この日までの利用が含まれる） */
+export function cardClosingDate(card, payDate) {
+  const cycle = addMonths(ymOf(payDate), -(card.payMonthOffset ?? 1));
+  return clampDay(cycle, card.closingDay > 0 ? card.closingDay : 31);
 }
 
 /** カードで払った取引（支出・立替・保留）。利用時点では口座残高を減らさない */
@@ -179,13 +185,6 @@ export function categoryTotals(data, ym) {
   });
   return { rows, total };
 }
-export function judgmentTotals(data, ym) {
-  const { items } = monthSpending(data, ym);
-  return Object.entries(JUDGMENTS).map(([k, label]) => {
-    const its = items.filter((t) => t.judgment === k);
-    return { key: k, label, total: sumInts(its, ownShare), count: its.length };
-  });
-}
 export function dailyTotals(data, ym) {
   const { items } = monthSpending(data, ym);
   const n = daysInMonth(ym);
@@ -246,4 +245,54 @@ export function verify(data, today) {
     if (d !== c.total) issues.push(`${ym}: 日別合計と月合計が一致しません`);
   }
   return issues;
+}
+
+// ---------- 支払い予定（ホーム画面） ----------
+
+/**
+ * 指定月の支払い予定。
+ * groups: 支払い元口座ごとの引き落とし予定（カード引き落とし＋予定支出）。合計はここだけで計算する
+ * cards : カード請求（利用明細から自動計算した請求額と引き落とし日）。groups のカード引き落とし行の内訳
+ */
+export function paymentSchedule(data, ym) {
+  const accOrder = new Map(data.accounts.map((a, i) => [a.id, i]));
+  const groups = new Map();
+  const group = (accountId) => {
+    const key = accountId && accOrder.has(accountId) ? accountId : '__none';
+    if (!groups.has(key)) groups.set(key, { key, account: data.accounts.find((a) => a.id === key) || null, rows: [] });
+    return groups.get(key);
+  };
+
+  const bills = cardBills(data).filter((b) => ymOf(b.payDate) === ym);
+  for (const b of bills) {
+    group(b.payment?.accountId || b.card.payAccountId).rows.push({
+      kind: 'bill', id: b.key, date: b.payDate, desc: `${b.card.name} 引き落とし`, amount: b.amount, done: b.paid, ref: b,
+    });
+  }
+  const doneTx = new Set(data.transactions.filter((t) => t.planId).map((t) => t.planId));
+  for (const p of data.plans) {
+    if (p.direction !== 'out') continue;
+    if ((p.date ? ymOf(p.date) : p.month) !== ym) continue;
+    group(p.accountId).rows.push({ kind: 'plan', id: p.id, date: p.date, desc: p.desc, amount: p.amount, done: doneTx.has(p.id), ref: p });
+  }
+
+  const list = [...groups.values()]
+    .map((g) => {
+      g.rows.sort((a, b) => ((a.date || '9999') < (b.date || '9999') ? -1 : 1));
+      return { ...g, total: sumInts(g.rows, (r) => r.amount), unpaid: sumInts(g.rows.filter((r) => !r.done), (r) => r.amount) };
+    })
+    .sort((a, b) => (accOrder.get(a.key) ?? 999) - (accOrder.get(b.key) ?? 999));
+
+  const cards = bills.map((b) => ({
+    key: b.key, card: b.card, payDate: b.payDate, amount: b.amount, count: b.items.length, paid: b.paid,
+    closingDate: cardClosingDate(b.card, b.payDate),
+    usageFrom: b.items.reduce((m, t) => (!m || t.date < m ? t.date : m), ''),
+    usageTo: b.items.reduce((m, t) => (t.date > m ? t.date : m), ''),
+  }));
+
+  return {
+    ym, groups: list, cards,
+    total: sumInts(list, (g) => g.total),
+    unpaid: sumInts(list, (g) => g.unpaid),
+  };
 }

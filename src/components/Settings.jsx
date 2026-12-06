@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { accountLedger, verify } from '../lib/calc.js';
 import { parseYen, yen, signedYen } from '../lib/money.js';
 import { isDate, mdLabel } from '../lib/date.js';
-import { CATEGORIES, JUDGMENTS, defaultData, newId } from '../lib/schema.js';
+import { CATEGORIES, defaultData, newId } from '../lib/schema.js';
 import { backupCurrent, downloadJson, hasBackup, readJsonFile, restoreBackup } from '../lib/storage.js';
 import { AccountSelect, Amount, Collapse, Field, YenInput, accName } from './ui.jsx';
 
@@ -25,7 +25,6 @@ function Reconcile({ data, update, today }) {
   const [actual, setActual] = useState('');
   const [kind, setKind] = useState('');
   const [category, setCategory] = useState('その他');
-  const [judgment, setJudgment] = useState('maybe');
   const [desc, setDesc] = useState('残高照合の差額');
   const [msg, setMsg] = useState('');
   const computed = accId ? accountLedger(data, accId, today).balance : 0;
@@ -42,7 +41,7 @@ function Reconcile({ data, update, today }) {
     const txId = newId();
     const base = { id: txId, date: today, desc: desc.trim() || '残高照合の差額', amount, note: `照合: 計算${computed} / 実際${n}`, reconcile: true, createdAt: new Date().toISOString() };
     let tx;
-    if (k === 'expense') tx = { ...base, type: 'expense', accountId: accId, category, judgment, coveredAmount: 0 };
+    if (k === 'expense') tx = { ...base, type: 'expense', accountId: accId, category, coveredAmount: 0 };
     else if (k === 'pending') tx = { ...base, type: 'pending', accountId: accId };
     else if (k === 'income') tx = { ...base, type: 'income', accountId: accId };
     else tx = { ...base, type: 'adjust', accountId: accId, direction: diff > 0 ? 'in' : 'out' };
@@ -82,10 +81,7 @@ function Reconcile({ data, update, today }) {
               </div>
               <Field label="内容"><input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
               {kind === 'expense' && (
-                <div className="grid2">
-                  <Field label="カテゴリ"><select value={category} onChange={(e) => setCategory(e.target.value)}>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Field>
-                  <Field label="判定"><select value={judgment} onChange={(e) => setJudgment(e.target.value)}>{Object.entries(JUDGMENTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-                </div>
+                <Field label="カテゴリ"><select value={category} onChange={(e) => setCategory(e.target.value)}>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Field>
               )}
               <button type="button" className="btn primary block-btn" onClick={record}>{yen(Math.abs(diff))} を記録して残高を合わせる</button>
             </fieldset>

@@ -1,6 +1,6 @@
-import { dashboard, ownShare } from '../lib/calc.js';
+import { dashboard, ownShare, paymentSchedule } from '../lib/calc.js';
 import { yen, signedYen, sumInts } from '../lib/money.js';
-import { mdLabel, ymLabel } from '../lib/date.js';
+import { addMonths, mdLabel, ymLabel } from '../lib/date.js';
 import { TYPE_LABELS } from '../lib/schema.js';
 import { Amount, Collapse, payLabel } from './ui.jsx';
 
@@ -21,6 +21,51 @@ function BucketBlock({ title, block, onRow }) {
       )}
       <div className="subtotal"><span>小計</span><Amount value={block.subtotal} signed /></div>
     </section>
+  );
+}
+
+function ScheduleMonth({ title, sched, today, onGo }) {
+  return (
+    <div className="ps-month">
+      <div className="ps-head">
+        <h3>{title}<small>{ymLabel(sched.ym)}</small></h3>
+        <Amount value={-sched.total} className="ps-total" />
+      </div>
+      {sched.groups.length === 0 && <p className="muted">支払い予定はありません</p>}
+      {sched.groups.map((g) => (
+        <div key={g.key} className="ps-group">
+          <h4>{g.account ? `${g.account.name}からの引き落とし予定` : '支払い元未定の予定支出'}</h4>
+          <ul className="rows">
+            {g.rows.map((r) => (
+              <li key={`${r.kind}-${r.id}`} className={r.done ? 'done' : ''} onClick={() => onGo('manage', r.kind === 'bill' ? 'bills' : 'plans')}>
+                <span className="r-date">{r.date ? mdLabel(r.date) : '日付未定'}</span>
+                <span className="r-desc">{r.desc}{r.done && <em className="badge ok">済</em>}<small>{r.kind === 'bill' ? 'カード引き落とし' : '予定支出'}</small></span>
+                <Amount value={-r.amount} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {sched.cards.length > 0 && (
+        <div className="ps-group ps-cards">
+          <h4>カード請求<small>利用明細から自動計算（上の引き落とし予定に含まれています）</small></h4>
+          <ul className="rows">
+            {sched.cards.map((c) => (
+              <li key={c.key} className={c.paid ? 'done' : ''} onClick={() => onGo('manage', 'bills')}>
+                <span className="r-date">{mdLabel(c.payDate)}</span>
+                <span className="r-desc">
+                  {c.card.name}
+                  {c.paid ? <em className="badge ok">引き落とし済</em> : today <= c.closingDate ? <em className="badge warn">{mdLabel(c.closingDate)}締め・確定前</em> : null}
+                  <small>引き落とし日 {mdLabel(c.payDate)}・利用{c.count}件{c.usageFrom ? `（${c.usageFrom === c.usageTo ? mdLabel(c.usageFrom) : `${mdLabel(c.usageFrom)}〜${mdLabel(c.usageTo)}`}）` : ''}</small>
+                </span>
+                <Amount value={-c.amount} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="subtotal"><span>合計{sched.unpaid !== sched.total ? `（うち未払い ${yen(sched.unpaid)}）` : ''}</span><Amount value={-sched.total} /></div>
+    </div>
   );
 }
 
@@ -95,6 +140,13 @@ export default function Dashboard({ data, today, onEditTx, onGo, onAdd }) {
           <span>＋先月分小計</span><Amount value={db.previous.subtotal} signed />
         </div>
         <div className="big"><Amount value={db.grandTotal} signed /></div>
+      </section>
+
+      {/* 支払い予定 */}
+      <section className="card block pay-sched">
+        <h2>支払い予定</h2>
+        <ScheduleMonth title="今月の支払い" sched={paymentSchedule(data, db.ym)} today={today} onGo={onGo} />
+        <ScheduleMonth title="来月の支払い" sched={paymentSchedule(data, addMonths(db.ym, 1))} today={today} onGo={onGo} />
       </section>
 
       {(db.pendingCount > 0 || db.openReceivables.length > 0) && (
