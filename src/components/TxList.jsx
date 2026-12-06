@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ownShare, isSpending, monthSpending } from '../lib/calc.js';
 import { sumInts, yen } from '../lib/money.js';
 import { mdLabel, ymOf } from '../lib/date.js';
-import { TYPE_LABELS, JUDGMENTS } from '../lib/schema.js';
+import { TYPE_LABELS } from '../lib/schema.js';
 import { Amount, MonthNav, payLabel, accName } from './ui.jsx';
 
 /** 一覧での表示額: 残高の向きが分かるように符号付き */
@@ -14,7 +14,7 @@ function displayAmount(t) {
 }
 function subLine(data, t) {
   switch (t.type) {
-    case 'expense': return [t.category, JUDGMENTS[t.judgment], payLabel(data, t), t.coveredAmount ? `本人負担${yen(ownShare(t))}` : '', t.planId ? '予定' : ''].filter(Boolean).join('・');
+    case 'expense': return [t.category, payLabel(data, t), t.coveredAmount ? `本人負担${yen(ownShare(t))}` : '', t.planId ? '予定' : ''].filter(Boolean).join('・');
     case 'advance':
     case 'pending': return [t.category, payLabel(data, t), t.settlementId ? data.settlements.find((s) => s.id === t.settlementId)?.title : ''].filter(Boolean).join('・');
     case 'income': return [accName(data, t.accountId), t.offsetForId ? '相殺分' : '', t.settlementId ? '精算入金' : ''].filter(Boolean).join('・');

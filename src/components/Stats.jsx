@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { categoryTotals, dailyTotals, judgmentTotals, monthOverview } from '../lib/calc.js';
+import { categoryTotals, dailyTotals, monthOverview } from '../lib/calc.js';
 import { sumInts, yen } from '../lib/money.js';
 import { mdLabel } from '../lib/date.js';
 import { Amount, MonthNav } from './ui.jsx';
@@ -41,7 +41,6 @@ function roundTop(x, y, w, h, r) {
 
 export default function Stats({ data, ym, setYm, today }) {
   const cats = categoryTotals(data, ym);
-  const judg = judgmentTotals(data, ym);
   const days = dailyTotals(data, ym);
   const ov = monthOverview(data, ym);
   const maxCat = Math.max(1, ...cats.rows.map((r) => r.total));
@@ -82,20 +81,6 @@ export default function Stats({ data, ym, setYm, today }) {
           ))}
         </ul>
         <div className="subtotal"><span>カテゴリ合計</span><Amount value={sumInts(cats.rows, (r) => r.total)} /></div>
-      </section>
-
-      <section className="card block">
-        <h2>判定別</h2>
-        <ul className="judge-list">
-          {judg.map((j) => (
-            <li key={j.key} className={`j-${j.key}`}>
-              <span className="badge">{j.label}</span>
-              <span>{j.count}件</span>
-              <Amount value={j.total} />
-              <span className="muted">{ov.spending ? Math.round((j.total * 100) / ov.spending) : 0}%</span>
-            </li>
-          ))}
-        </ul>
       </section>
 
       <section className="card block">

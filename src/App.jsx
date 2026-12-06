@@ -9,6 +9,7 @@ import Stats from './components/Stats.jsx';
 import Manage from './components/Manage.jsx';
 import Settings from './components/Settings.jsx';
 import { Modal } from './components/ui.jsx';
+import VoiceInput, { VoiceBanner } from './components/VoiceInput.jsx';
 
 const TABS = [
   { key: 'home', label: 'ホーム', icon: '⌂' },
@@ -106,8 +107,13 @@ export default function App() {
       <main>
         {tab === 'home' && <Dashboard data={data} today={today} onEditTx={(t) => openTxForm(t)} onGo={go} onAdd={() => go('add')} />}
         {tab === 'add' && (
+          <VoiceInput data={data} today={today} onDraft={(result, text) => setForm({
+            initial: result.draft, title: '内容を確認', submitLabel: 'OK（保存）', banner: <VoiceBanner text={text} result={result} />,
+          })} />
+        )}
+        {tab === 'add' && (
           <section className="card">
-            <h2 className="pad">記録する</h2>
+            <h2 className="pad">手入力で記録</h2>
             <TxForm key={addKey} data={data} onSave={(tx, extra) => { saveTx(tx, extra); setAddKey((k) => k + 1); }} />
           </section>
         )}
@@ -123,6 +129,8 @@ export default function App() {
             data={data}
             initial={form.initial}
             lockType={form.lockType}
+            submitLabel={form.submitLabel}
+            banner={form.banner}
             onSave={(tx, extra) => { saveTx(tx, extra); setForm(null); }}
             onDelete={(id) => { deleteTx(id); setForm(null); }}
             onCancel={() => setForm(null)}

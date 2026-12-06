@@ -26,9 +26,6 @@
   --danger-ink: #ff8f9a;
   --bar: var(--cyan);
   --bar-hl: var(--pink);
-  --j-need: var(--lime);
-  --j-maybe: var(--yellow);
-  --j-waste: var(--coral);
 
   --radius: 22px;
   --radius-sm: 14px;
@@ -180,9 +177,6 @@ main { padding: 0 12px; }
 .seg button { flex: 1 0 auto; border: 0; background: transparent; padding: 8px 12px; border-radius: 14px; cursor: pointer; font-size: 14px; font-weight: 700; color: var(--muted); min-height: 40px; }
 .seg button.on { background: var(--pink); color: var(--primary-ink); font-weight: 900; box-shadow: 0 4px 12px rgb(255 61 139 / 0.35); }
 .sub-seg { position: sticky; top: 0; z-index: 2; margin-top: 6px; background: rgb(31 31 42 / 0.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-.judge-seg .j-need.on { background: var(--lime); box-shadow: 0 4px 12px rgb(77 255 155 / 0.3); }
-.judge-seg .j-maybe.on { background: var(--yellow); box-shadow: 0 4px 12px rgb(255 210 63 / 0.3); }
-.judge-seg .j-waste.on { background: var(--coral); box-shadow: 0 4px 12px rgb(255 92 108 / 0.3); }
 
 /* フォーム */
 .tx-form { padding: 16px; }
@@ -236,13 +230,6 @@ fieldset.sub legend { font-size: 12px; font-weight: 800; color: var(--purple); p
 .hb-fill { display: block; height: 100%; background: linear-gradient(90deg, var(--cyan), var(--pink)); border-radius: 999px; }
 .hb-val { text-align: right; font-variant-numeric: tabular-nums; font-weight: 900; }
 .hb-val small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
-.judge-list li { display: grid; grid-template-columns: 4em 3em 1fr 3em; align-items: center; gap: 8px; padding: 7px 0; }
-.judge-list .badge { margin: 0; text-align: center; }
-.judge-list .j-need .badge { color: var(--j-need); background: rgb(77 255 155 / 0.14); }
-.judge-list .j-maybe .badge { color: var(--j-maybe); background: rgb(255 210 63 / 0.14); }
-.judge-list .j-waste .badge { color: var(--j-waste); background: rgb(255 92 108 / 0.15); }
-.judge-list .amount { font-size: 17px; }
-.judge-list .amount, .judge-list .muted { text-align: right; }
 .table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .table th, .table td { padding: 6px 0; border-bottom: 1px solid var(--line); text-align: left; }
 .table th { color: var(--muted); font-size: 12px; }
@@ -264,3 +251,32 @@ fieldset.sub legend { font-size: 12px; font-weight: 800; color: var(--purple); p
 .tabbar button { flex: 1; border: 0; background: none; display: flex; flex-direction: column; align-items: center; padding: 6px 0 8px; margin: 2px; border-radius: 16px; font-size: 11px; font-weight: 700; color: var(--muted); cursor: pointer; min-height: 56px; }
 .tabbar .ti { font-size: 20px; line-height: 1.2; }
 .tabbar button.on { color: var(--pink); background: var(--primary-soft); font-weight: 900; }
+
+/* 音声入力 */
+.voice h2 { color: var(--cyan); }
+.voice-row { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.mic { flex: none; width: 72px; height: 72px; border-radius: 50%; border: 0; cursor: pointer; background: linear-gradient(135deg, var(--cyan), var(--purple)); box-shadow: 0 8px 24px rgb(38 224 255 / 0.35); display: grid; place-items: center; transition: transform 0.08s; }
+.mic svg { width: 34px; height: 34px; fill: #0b0b10; }
+.mic:active { transform: scale(0.94); }
+.mic.on { background: linear-gradient(135deg, var(--pink), var(--coral)); animation: mic-pulse 1.2s ease-out infinite; }
+.mic:disabled { background: var(--card-2); box-shadow: none; cursor: not-allowed; }
+.mic:disabled svg { fill: var(--muted); }
+@keyframes mic-pulse { 0% { box-shadow: 0 0 0 0 rgb(255 61 139 / 0.55); } 100% { box-shadow: 0 0 0 22px rgb(255 61 139 / 0); } }
+.voice-status { margin: 0; font-size: 14px; font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
+.voice-text { display: flex; gap: 8px; margin-bottom: 10px; }
+.voice-text .btn { flex: none; }
+.voice-banner { background: var(--card-2); border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 12px; }
+.vb-text { font-weight: 800; font-size: 16px; overflow-wrap: anywhere; }
+.vb-warn { color: var(--yellow); font-size: 13px; font-weight: 700; margin-top: 6px; }
+.vb-ok { color: var(--lime); font-size: 13px; font-weight: 700; margin-top: 6px; }
+
+/* 支払い予定 */
+.pay-sched h2 { color: var(--yellow); }
+.ps-month + .ps-month { margin-top: 18px; padding-top: 16px; border-top: 2px dashed var(--line); }
+.ps-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.ps-head h3 { margin: 0; font-size: 18px; font-weight: 900; }
+.ps-head h3 small, .ps-group h4 small { display: block; font-size: 12px; font-weight: 600; color: var(--muted); }
+.ps-total { font-size: 26px; font-weight: 900; }
+.ps-group { margin-top: 10px; }
+.ps-group h4 { margin: 0 0 2px; font-size: 13px; font-weight: 800; color: var(--cyan); }
+.ps-cards h4 { color: var(--pink); }

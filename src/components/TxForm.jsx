@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CATEGORIES, JUDGMENTS, TYPE_LABELS, CHARGE_TYPES, BUCKET_LABELS, newId } from '../lib/schema.js';
+import { CATEGORIES, TYPE_LABELS, CHARGE_TYPES, BUCKET_LABELS, newId } from '../lib/schema.js';
 import { parseYen, yen } from '../lib/money.js';
 import { todayStr, isDate } from '../lib/date.js';
 import { cardPayDate } from '../lib/calc.js';
@@ -26,7 +26,6 @@ function toForm(tx) {
     amount: tx.amount != null ? String(tx.amount) : '',
     note: tx.note || '',
     category: tx.category || '',
-    judgment: tx.judgment || '',
     pay,
     accountId: tx.accountId || '',
     fromAccountId: tx.fromAccountId || '',
@@ -54,7 +53,7 @@ function toForm(tx) {
  * 取引の追加・編集フォーム。
  * onSave(tx, { extraTxs, newSettlement }) を呼ぶ。
  */
-export default function TxForm({ data, initial = {}, onSave, onDelete, onCancel, lockType }) {
+export default function TxForm({ data, initial = {}, onSave, onDelete, onCancel, lockType, submitLabel, banner }) {
   const [f, setF] = useState(() => toForm(initial));
   const [errors, setErrors] = useState({});
   const set = (k) => (v) => setF((p) => ({ ...p, [k]: v?.target ? v.target.value : v }));
@@ -73,7 +72,6 @@ export default function TxForm({ data, initial = {}, onSave, onDelete, onCancel,
     if (CHARGE_TYPES.includes(f.type) && !f.pay) e.pay = '支払い口座/カードを選んでください';
     if (f.type === 'expense') {
       if (!f.category) e.category = 'カテゴリを選んでください';
-      if (!f.judgment) e.judgment = '判定を選んでください';
       if (!Number.isSafeInteger(covered) || covered < 0) e.covered = '0以上の整数で入力してください';
       else if (Number.isSafeInteger(amount) && covered > amount) e.covered = '支払額を超えています';
       if (f.recordOffset && covered > 0 && !f.offsetAccountId) e.offsetAccountId = '入金口座を選んでください';
@@ -102,7 +100,6 @@ export default function TxForm({ data, initial = {}, onSave, onDelete, onCancel,
       if (f.category) tx.category = f.category;
     }
     if (f.type === 'expense') {
-      tx.judgment = f.judgment;
       tx.coveredAmount = covered;
       if (covered > 0 && f.coveredBy.trim()) tx.coveredBy = f.coveredBy.trim();
       if (f.keep.planId) tx.planId = f.keep.planId;
@@ -150,6 +147,7 @@ export default function TxForm({ data, initial = {}, onSave, onDelete, onCancel,
           ))}
         </div>
       )}
+      {banner}
       <p className="help">{TYPE_HELP[f.type]}</p>
 
       <div className="grid2">
@@ -181,13 +179,6 @@ export default function TxForm({ data, initial = {}, onSave, onDelete, onCancel,
 
       {f.type === 'expense' && (
         <>
-          <Field group label="判定" error={errors.judgment}>
-            <div className="seg judge-seg">
-              {Object.entries(JUDGMENTS).map(([k, label]) => (
-                <button key={k} type="button" className={`j-${k}${f.judgment === k ? ' on' : ''}`} onClick={() => set('judgment')(k)}>{label}</button>
-              ))}
-            </div>
-          </Field>
           <fieldset className="sub">
             <legend>相殺（他の人が負担した分）</legend>
             <div className="grid2">
@@ -289,7 +280,7 @@ export default function TxForm({ data, initial = {}, onSave, onDelete, onCancel,
         )}
         <span className="spacer" />
         {onCancel && <button type="button" className="btn" onClick={onCancel}>キャンセル</button>}
-        <button type="submit" className="btn primary">{isEdit ? '更新' : '記録する'}</button>
+        <button type="submit" className="btn primary">{submitLabel || (isEdit ? '更新' : '記録する')}</button>
       </div>
     </form>
   );

@@ -3,12 +3,13 @@ import { isDate, isYm, ymOf } from './date.js';
 export const SCHEMA_VERSION = 1;
 
 export const CATEGORIES = ['食費', '外食', '交通', '日用品', '趣味・デスク機材', '衣服', '交際', '学習', '医療', 'サークル費', 'その他'];
-export const JUDGMENTS = { need: '必要', maybe: '微妙', waste: '無駄' };
 export const TYPE_LABELS = {
   expense: '支出', income: '入金', transfer: '振替', advance: '立替',
   pending: '保留', receivable: '未収', adjust: '調整',
 };
 export const TYPES = Object.keys(TYPE_LABELS);
+export const DEFAULT_CARD_NAME = 'VPASS（三井住友カード）';
+const OLD_DEFAULT_CARD_NAME = 'クレジットカード';
 /** 支払い手段（口座 or カード）を持つ種類 */
 export const CHARGE_TYPES = ['expense', 'advance', 'pending'];
 export const BUCKET_LABELS = { current: '今月分', previous: '先月分' };
@@ -31,7 +32,7 @@ export function defaultData() {
       { id: 'cash', name: '現金', openingBalance: 0, openingDate: '', active: false },
     ],
     cards: [
-      { id: 'card', name: 'クレジットカード', payAccountId: 'smbc', closingDay: 0, payDay: 28, payMonthOffset: 1 },
+      { id: 'card', name: DEFAULT_CARD_NAME, payAccountId: 'smbc', closingDay: 0, payDay: 28, payMonthOffset: 1 },
     ],
     transactions: [],
     plans: [],
@@ -95,6 +96,8 @@ export function normalizeData(input) {
   });
   d.cards = d.cards.map((c) => {
     const card = { closingDay: 0, payDay: 28, payMonthOffset: 1, ...c };
+    // 旧バージョンの既定カード名を新しい表示名に置き換える
+    if (card.id === 'card' && card.name === OLD_DEFAULT_CARD_NAME) card.name = DEFAULT_CARD_NAME;
     if (!accIds.has(card.payAccountId)) errors.push(`カード ${card.name}: 引き落とし口座 ${card.payAccountId} がありません`);
     if (!(Number.isInteger(card.closingDay) && card.closingDay >= 0 && card.closingDay <= 31)) errors.push(`カード ${card.name}: closingDay は0(月末)〜31`);
     if (!(Number.isInteger(card.payDay) && card.payDay >= 1 && card.payDay <= 31)) errors.push(`カード ${card.name}: payDay は1〜31`);
@@ -117,7 +120,7 @@ export function normalizeData(input) {
     }
     if (tx.type === 'expense') {
       if (!CATEGORIES.includes(tx.category)) errors.push(`${where}: category「${tx.category}」は不正です`);
-      if (!JUDGMENTS[tx.judgment]) errors.push(`${where}: judgment は need / maybe / waste`);
+      // 判定（judgment）は廃止。既存データに残っていても無視する
       tx.coveredAmount = tx.coveredAmount ?? 0;
       if (!isNonNegInt(tx.coveredAmount) || tx.coveredAmount > tx.amount) errors.push(`${where}: coveredAmount は0〜amountの整数`);
       if (tx.planId && !planIds.has(tx.planId)) errors.push(`${where}: planId がありません`);
