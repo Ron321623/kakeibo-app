@@ -25,7 +25,7 @@ function subLine(data, t) {
   }
 }
 
-export default function TxList({ data, ym, setYm, onEditTx }) {
+export default function TxList({ data, ym, setYm }) {
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
   const items = data.transactions
@@ -44,7 +44,7 @@ export default function TxList({ data, ym, setYm, onEditTx }) {
     <div className="tx-list">
       <MonthNav ym={ym} onChange={setYm} />
       <div className="card kv-row">
-        <div className="kv"><span>今月の支出（本人負担・再計算）</span><Amount value={month.total} /></div>
+        <div className="kv"><span>支出合計</span><Amount value={month.total} /></div>
         <div className="kv"><span>件数</span><span>{month.items.length}件</span></div>
       </div>
       <div className="filters">
@@ -63,7 +63,7 @@ export default function TxList({ data, ym, setYm, onEditTx }) {
           </div>
           <ul className="rows">
             {txs.map((t) => (
-              <li key={t.id} onClick={() => onEditTx(t)}>
+              <li key={t.id} className="ro">
                 <span className={`badge t-${t.type}`}>{TYPE_LABELS[t.type]}</span>
                 <span className="r-desc">{t.desc}<small>{subLine(data, t)}</small></span>
                 <Amount value={displayAmount(t)} signed={t.type === 'income' || (t.type === 'adjust' && t.direction === 'in')} className={t.type === 'transfer' || t.type === 'receivable' ? 'neutral' : ''} />

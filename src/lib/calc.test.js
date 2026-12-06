@@ -133,3 +133,35 @@ test('締め日の逆算', async () => {
   assert.equal(cardClosingDate({ closingDay: 0, payMonthOffset: 1 }, '2026-12-28'), '2026-11-30');
   assert.equal(cardClosingDate({ closingDay: 15, payMonthOffset: 1 }, '2027-03-10'), '2027-02-15');
 });
+
+test('見る専用ダッシュボード: 総資産・引き落としカード・今月の暮らし', async () => {
+  const { homeSummary } = await import('./calc.js');
+  const d = base(); // SMBC 200,000 / PayPay 5,000 / IC 0
+  d.cards[0].name = 'VPASS（三井住友カード）';
+  // 先月(11月)カード利用 → 12/28 引き落とし（未払い）
+  d.transactions.push(tx({ type: 'expense', date: '2026-11-20', amount: 8000, category: '衣服', cardId: 'card' }));
+  // 今月カード利用 → 1/28
+  d.transactions.push(tx({ type: 'expense', date: '2026-12-03', amount: 1200, category: '外食', cardId: 'card' }));
+  d.transactions.push(tx({ type: 'expense', date: '2026-12-04', amount: 3000, category: '外食', accountId: 'paypay' }));
+  d.transactions.push(tx({ type: 'expense', date: '2026-12-05', amount: 500, category: '新カテゴリ', accountId: 'paypay' }));
+  // 未実施の支出プラン（Amazon / SMBC）と実施済みプラン
+  d.plans.push({ id: 'a', month: '2026-12', bucket: 'previous', date: '2026-12-15', desc: 'Amazon', amount: 4000, direction: 'out', accountId: 'smbc' });
+  d.plans.push({ id: 'r', month: '2026-12', bucket: 'current', date: '2026-12-01', desc: '家賃', amount: 30000, direction: 'out', accountId: 'smbc' });
+  d.transactions.push(tx({ type: 'expense', date: '2026-12-01', amount: 30000, category: 'その他', accountId: 'smbc', planId: 'r' }));
+  d.plans.push({ id: 'i', month: '2026-12', bucket: 'current', date: '2026-12-25', desc: 'バイト代', amount: 50000, direction: 'in' });
+
+  const h = homeSummary(d, '2026-12-06');
+  assert.equal(h.balanceTotal, 200000 - 30000 + 5000 - 3000 - 500);
+  assert.equal(h.openPlanTotal, 4000);
+  assert.equal(h.unpaidCardTotal, 9200);
+  assert.equal(h.totalAssets, 171500 - 4000 - 9200);
+  const w = Object.fromEntries(h.withdrawals.map((x) => [x.label, x.amount]));
+  assert.deepEqual(w, { 'SMBC引き落とし 今月': 8000 + 4000 + 30000, 'SMBC引き落とし 来月': 1200, 'VPASS 今月': 8000, 'VPASS 来月': 1200 });
+  assert.equal(h.spent, 1200 + 3000 + 500);
+  assert.equal(h.prevSpent, 8000);
+  assert.equal(h.diff, 4700 - 8000);
+  assert.deepEqual(h.categories.map((c) => c.category), ['外食', '新カテゴリ']);
+  // 引き落とし確認済みなら未払いから外れる
+  d.cardPayments.push({ id: 'p', cardId: 'card', payDate: '2026-12-28', date: '2026-12-06', accountId: 'smbc', amount: 8000 });
+  assert.equal(homeSummary(d, '2026-12-06').unpaidCardTotal, 1200);
+});
