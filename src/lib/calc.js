@@ -366,3 +366,34 @@ export function homeSummary(data, today) {
     spent, prevSpent, diff: spent - prevSpent, categories: categoryBreakdown(data, ym).rows,
   };
 }
+
+// ---------- 分析 ----------
+
+/** カテゴリ別の今月 vs 先月。どちらかに支出のあるカテゴリだけ（データから動的に集める） */
+export function categoryComparison(data, ym) {
+  const prevYm = addMonths(ym, -1);
+  const cur = new Map(categoryBreakdown(data, ym).rows.map((r) => [r.category, r.total]));
+  const prev = new Map(categoryBreakdown(data, prevYm).rows.map((r) => [r.category, r.total]));
+  const names = new Set([...cur.keys(), ...prev.keys()]);
+  return [...names]
+    .map((category) => {
+      const current = cur.get(category) || 0;
+      const previous = prev.get(category) || 0;
+      return { category, current, previous, diff: current - previous };
+    })
+    .sort((a, b) => b.current - a.current || b.previous - a.previous || a.category.localeCompare(b.category, 'ja'));
+}
+
+/** 直近 n か月の使った分（古い順）。最初に支出がある月より前は省く（全部0なら当月だけ） */
+export function monthlyTrend(data, endYm, n = 6) {
+  const months = Array.from({ length: n }, (_, i) => addMonths(endYm, i - n + 1)).map((ym) => ({ ym, total: monthSpending(data, ym).total }));
+  const first = months.findIndex((m) => m.total > 0);
+  return first < 0 ? months.slice(-1) : months.slice(first);
+}
+
+/** カテゴリの明細（使った分に数える支出のみ。新しい順） */
+export function categoryItems(data, ym, category) {
+  return monthSpending(data, ym).items
+    .filter((t) => (t.category || 'その他') === category)
+    .sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1));
+}

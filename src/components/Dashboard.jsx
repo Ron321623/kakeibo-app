@@ -1,55 +1,68 @@
 import { homeSummary } from '../lib/calc.js';
-import { signedYen } from '../lib/money.js';
 import { ymLabel } from '../lib/date.js';
-import { Amount } from './ui.jsx';
+import { PageHead, PALETTE, fmt } from './ui.jsx';
 
-/** 見る専用ホーム: 残高 → 総資産 → 引き落とし → 今月の暮らし */
+const BAL_COLORS = ['var(--pink)', 'var(--orange)', 'var(--yellow)', 'var(--cyan)'];
+
+/** ホーム（見る専用） */
 export default function Dashboard({ data, today }) {
   const h = homeSummary(data, today);
-  const maxCat = Math.max(1, ...h.categories.map((c) => c.total));
+  // 引き落としはカードごとの今月/来月だけ（口座合計の2枚は出さない）
+  const cards = h.withdrawals.filter((w) => !w.key.startsWith('acc-'));
+  const max = Math.max(1, ...h.categories.map((c) => c.total));
+  const diff = h.diff;
 
   return (
-    <div className="dashboard">
-      <section className="balances">
-        {h.balances.map((b) => (
-          <div key={b.account.id} className="bal">
-            <span className="bal-name">{b.account.name}</span>
-            <Amount value={b.balance} className="bal-amt" />
+    <div className="home">
+      <PageHead title="ホーム" sub={`${ymLabel(h.ym)}のお金`} />
+
+      <section className="tiles tiles-3">
+        {h.balances.map((b, i) => (
+          <div key={b.account.id} className="tile">
+            <span className="tile-label">{b.account.name}</span>
+            <span className="tile-amt" style={{ color: BAL_COLORS[i % BAL_COLORS.length] }}>{fmt(b.balance)}</span>
           </div>
         ))}
       </section>
 
-      <section className="card block total">
-        <h2>総資産</h2>
-        <div className="big"><Amount value={h.totalAssets} /></div>
+      <section className="panel">
+        <span className="panel-label">総資産（引き落とし分を引いた後）</span>
+        <span className="hero-amt" style={{ color: 'var(--yellow)' }}>{fmt(h.totalAssets)}</span>
       </section>
 
-      <section className="balances withdrawals">
-        {h.withdrawals.map((w) => (
-          <div key={w.key} className="bal">
-            <span className="bal-name">{w.label}</span>
-            <Amount value={w.amount} className="bal-amt" />
+      <h2 className="sec-title">引き落とし予定</h2>
+      <section className="tiles tiles-2">
+        {cards.map((w) => (
+          <div key={w.key} className="tile">
+            <span className="tile-label">{w.label}</span>
+            <span className="tile-amt">{fmt(w.amount)}</span>
           </div>
         ))}
       </section>
 
-      <section className="card block spent">
-        <h2>今月の暮らし</h2>
-        <div className="big"><Amount value={h.spent} /></div>
-        <div className="kv"><span>{ymLabel(h.prevYm)}</span><Amount value={h.prevSpent} /></div>
-        <div className="kv"><span>差額</span><span className={`amount diff-amt ${h.diff > 0 ? 'neg' : h.diff < 0 ? 'pos' : ''}`}>{signedYen(h.diff)}</span></div>
-        {h.categories.length > 0 && (
-          <ul className="hbars">
-            {h.categories.map((r) => (
-              <li key={r.category}>
-                <span className="hb-label">{r.category}</span>
-                <span className="hb-track"><span className="hb-fill" style={{ width: `${(r.total * 100) / maxCat}%` }} /></span>
-                <span className="hb-val">{r.total.toLocaleString('ja-JP')}円</span>
-              </li>
+      <section className="panel spent-panel">
+        <span className="panel-label">今月の暮らし（使った分）</span>
+        <div className="spent-row">
+          <span className="hero-amt" style={{ color: 'var(--pink)' }}>{fmt(h.spent)}</span>
+          <span className={`vs ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}`}>
+            先月 {fmt(h.prevSpent)} → {diff === 0 ? '±0' : `${fmt(Math.abs(diff))} ${diff > 0 ? '増' : '減'}`}
+          </span>
+        </div>
+      </section>
+
+      {h.categories.length > 0 && (
+        <>
+          <h2 className="sec-title">カテゴリ別</h2>
+          <section className="panel cat-list">
+            {h.categories.map((c, i) => (
+              <div key={c.category} className="cat-row">
+                <div className="cat-line"><span>{c.category}</span><strong>{fmt(c.total)}</strong></div>
+                <div className="track"><span className="fill" style={{ width: `${(c.total * 100) / max}%`, background: PALETTE[i % PALETTE.length] }} /></div>
+              </div>
             ))}
-          </ul>
-        )}
-      </section>
+          </section>
+        </>
+      )}
     </div>
   );
 }

@@ -165,3 +165,24 @@ test('見る専用ダッシュボード: 総資産・引き落としカード・
   d.cardPayments.push({ id: 'p', cardId: 'card', payDate: '2026-12-28', date: '2026-12-06', accountId: 'smbc', amount: 8000 });
   assert.equal(homeSummary(d, '2026-12-06').unpaidCardTotal, 1200);
 });
+
+test('分析: カテゴリ比較・月ごとの推移・カテゴリ明細', async () => {
+  const { categoryComparison, monthlyTrend, categoryItems } = await import('./calc.js');
+  const d = base();
+  d.transactions.push(tx({ type: 'expense', date: '2026-11-03', amount: 41446, category: '交際', accountId: 'smbc' }));
+  d.transactions.push(tx({ type: 'expense', date: '2026-11-04', amount: 880, category: '趣味・デスク機材', accountId: 'smbc' }));
+  d.transactions.push(tx({ type: 'expense', date: '2026-12-01', amount: 37209, category: '特別費', accountId: 'smbc' }));
+  d.transactions.push(tx({ type: 'expense', date: '2026-12-02', amount: 3697, category: '交際', accountId: 'paypay' }));
+  d.transactions.push(tx({ type: 'expense', date: '2026-12-05', amount: 3000, coveredAmount: 0, category: '趣味・デスク機材', cardId: 'card' }));
+  d.transactions.push(tx({ type: 'advance', date: '2026-12-05', amount: 9999, category: '交通', accountId: 'smbc' })); // 立替は数えない
+  const c = categoryComparison(d, '2026-12');
+  assert.deepEqual(c.map((r) => [r.category, r.current, r.previous, r.diff]), [
+    ['特別費', 37209, 0, 37209], ['交際', 3697, 41446, -37749], ['趣味・デスク機材', 3000, 880, 2120],
+  ]);
+  assert.deepEqual(monthlyTrend(d, '2026-12'), [{ ym: '2026-11', total: 42326 }, { ym: '2026-12', total: 43906 }]);
+  assert.equal(categoryItems(d, '2026-12', '交際').length, 1);
+  assert.equal(categoryItems(d, '2026-12', '交通').length, 0);
+  // インポート検証で「特別費」を受け付ける
+  const { normalizeData } = await import('./schema.js');
+  assert.equal(normalizeData({ transactions: [{ type: 'expense', date: '2026-12-01', amount: 1, category: '特別費', accountId: 'smbc' }] }).ok, true);
+});
