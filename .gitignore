@@ -1,0 +1,8 @@
+node_modules
+dist
+*.local
+.DS_Store
+# 家計データ（エクスポートしたJSON等）は絶対にコミットしない
+kakeibo-*.json
+data/
+*.backup.json
