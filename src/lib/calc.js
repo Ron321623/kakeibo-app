@@ -296,3 +296,73 @@ export function paymentSchedule(data, ym) {
     unpaid: sumInts(list, (g) => g.unpaid),
   };
 }
+
+// ---------- 見る専用ダッシュボード ----------
+
+/** 支出のあるカテゴリだけを金額の大きい順に（カテゴリ名はデータから動的に集める） */
+export function categoryBreakdown(data, ym) {
+  const { items, total } = monthSpending(data, ym);
+  const map = new Map();
+  for (const t of items) {
+    const c = t.category || 'その他';
+    if (!map.has(c)) map.set(c, []);
+    map.get(c).push(t);
+  }
+  const rows = [...map.entries()]
+    .map(([category, its]) => ({ category, total: sumInts(its, ownShare), count: its.length }))
+    .filter((r) => r.total > 0)
+    .sort((a, b) => b.total - a.total || a.category.localeCompare(b.category, 'ja'));
+  return { rows, total };
+}
+
+/** カード名の短縮表示（括弧書きを除く）: 「VPASS（三井住友カード）」→「VPASS」 */
+export const shortCardName = (name) => name.replace(/[（(].*?[)）]/g, '').trim() || name;
+
+/**
+ * ホーム画面の数字。
+ * totalAssets = 管理対象口座の残高合計 − 未実施の支出プラン合計 − 未払いカード利用額合計
+ */
+export function homeSummary(data, today) {
+  const ym = ymOf(today);
+  const nextYm = addMonths(ym, 1);
+  const prevYm = addMonths(ym, -1);
+
+  const balances = data.accounts.filter((a) => a.active).map((a) => ({ account: a, balance: accountLedger(data, a.id, today).balance }));
+  const balanceTotal = sumInts(balances, (b) => b.balance);
+
+  const doneTx = new Set(data.transactions.filter((t) => t.planId).map((t) => t.planId));
+  const openPlans = data.plans.filter((p) => p.direction === 'out' && !doneTx.has(p.id));
+  const openPlanTotal = sumInts(openPlans, (p) => p.amount);
+
+  const bills = cardBills(data);
+  const unpaidCardTotal = sumInts(bills.filter((b) => !b.paid), (b) => b.amount);
+
+  const totalAssets = balanceTotal - openPlanTotal - unpaidCardTotal;
+
+  // 引き落としカード
+  const payAccount = data.accounts.find((a) => a.id === 'smbc') || data.accounts.find((a) => a.id === data.cards[0]?.payAccountId) || null;
+  const thisSched = paymentSchedule(data, ym);
+  const nextSched = paymentSchedule(data, nextYm);
+  const grp = (sched) => sched.groups.find((g) => g.key === payAccount?.id);
+  const withdrawals = [];
+  if (payAccount) {
+    const g1 = grp(thisSched);
+    const g2 = grp(nextSched);
+    withdrawals.push({ key: 'acc-this', label: `${payAccount.name}引き落とし 今月`, amount: g1 ? g1.total : 0 });
+    withdrawals.push({ key: 'acc-next', label: `${payAccount.name}引き落とし 来月`, amount: g2 ? sumInts(g2.rows.filter((r) => r.kind === 'bill'), (r) => r.amount) : 0 });
+  }
+  for (const card of data.cards) {
+    const sumFor = (m) => sumInts(bills.filter((b) => b.card.id === card.id && ymOf(b.payDate) === m), (b) => b.amount);
+    const name = shortCardName(card.name);
+    withdrawals.push({ key: `${card.id}-this`, label: `${name} 今月`, amount: sumFor(ym) });
+    withdrawals.push({ key: `${card.id}-next`, label: `${name} 来月`, amount: sumFor(nextYm) });
+  }
+
+  const spent = monthSpending(data, ym).total;
+  const prevSpent = monthSpending(data, prevYm).total;
+
+  return {
+    ym, prevYm, balances, balanceTotal, openPlanTotal, unpaidCardTotal, totalAssets, withdrawals,
+    spent, prevSpent, diff: spent - prevSpent, categories: categoryBreakdown(data, ym).rows,
+  };
+}
